@@ -2,7 +2,7 @@
 	LNL Site JS
 	Vanilla JS, no jQuery/Bootstrap. Handles: shared header/footer include,
 	nav toggle, carousels, gallery lightbox, and the LNL API integration
-	(system notifications, officers, office hours, sitemap redirects).
+	(system notifications, officers, office hours, meetings, sitemap redirects).
 */
 (function () {
 	"use strict";
@@ -397,6 +397,61 @@
 		}).forEach(function (key) { tbody.innerHTML += rows[key]; });
 	}
 
+	/* ---------------- Meetings ----------------
+	   The club's weekly meetings this term (or, between terms, next term's), as the
+	   Secretary sets them in LNLDB: GET /api/v1/meetings. Nothing about a day or room is
+	   written in the pages themselves, so nothing goes stale when a room changes.
+	   - [data-meetings]: a list of every meeting, one paragraph each (contact page).
+	   - [data-meeting-sentence]: one sentence naming the first meeting in LNLDB's public
+	     order, the General Body Meeting (join and about pages).
+	   Until the API answers, or if it fails, each keeps the words written in the page. */
+	var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+	function meetingPlace(m) {
+		if (!m.location) return "room to be announced";
+		if (m.building && m.location.indexOf(m.building) === -1) return m.location + " (" + m.building + ")";
+		return m.location;
+	}
+
+	function meetingStarts(m) {
+		// "starting Jan 13" while the term's classes haven't begun, as over the summer
+		var first = new Date(m.term_classes_start + "T12:00");
+		if (isNaN(first) || first <= new Date()) return "";
+		return ", starting " + MONTHS[first.getMonth()] + " " + first.getDate();
+	}
+
+	function meetingText(m) {
+		return m.when + (m.location ? " in " : ", ") + meetingPlace(m) + meetingStarts(m);
+	}
+
+	function getMeetings() {
+		var lists = document.querySelectorAll("[data-meetings]");
+		var sentences = document.querySelectorAll("[data-meeting-sentence]");
+		if (!lists.length && !sentences.length) return;
+		fetch(API_BASE + "meetings")
+			.then(function (r) { return r.status === 200 ? r.json() : Promise.reject(r); })
+			.then(function (meetings) {
+				if (!meetings.length) return;
+				lists.forEach(function (list) {
+					list.textContent = "";
+					meetings.forEach(function (m) {
+						var p = document.createElement("p");
+						var name = document.createElement("span");
+						name.className = "accent";
+						name.style.fontWeight = "700";
+						name.textContent = m.name + ":";
+						p.appendChild(name);
+						p.appendChild(document.createTextNode(" " + meetingText(m)));
+						list.appendChild(p);
+					});
+				});
+				sentences.forEach(function (el) {
+					el.textContent = "Our " + meetings[0].name + " are " + meetingText(meetings[0]) + ".";
+				});
+			})
+			.catch(function () {});
+	}
+
 	/* ---------------- Sitemap redirects ---------------- */
 	function getRedirects() {
 		var wrap = document.getElementById("more-links");
@@ -424,7 +479,7 @@
 	}
 
 	/* ---------------- Boot ---------------- */
-	window.lnl = { getNotifications: getNotifications, getOfficers: getOfficers, getRedirects: getRedirects };
+	window.lnl = { getNotifications: getNotifications, getOfficers: getOfficers, getMeetings: getMeetings, getRedirects: getRedirects };
 
 	document.addEventListener("DOMContentLoaded", function () {
 		var headerEl = document.getElementById("header");
@@ -440,6 +495,7 @@
 			if (body.hasAttribute("data-officers")) getOfficers(true);
 			if (body.hasAttribute("data-office-hours")) getOfficers(false);
 			if (body.hasAttribute("data-redirects")) getRedirects();
+			getMeetings();
 		});
 
 		initCarousels();
